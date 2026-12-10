@@ -22,6 +22,7 @@ class AudioRecorder:
         self.start_time = 0.0
         self.duration = 0.0
         self.actual_samplerate = samplerate
+        self._level = 0.0
         self._lock = threading.Lock()
 
         # Initialisation anticipée du flux (Warm Stream au démarrage)
@@ -30,8 +31,17 @@ class AudioRecorder:
     def _audio_callback(self, indata, frames, time_info, status):
         """Callback continu en RAM. N'accumule que si is_recording est actif."""
         if self.is_recording:
+            chunk = indata.copy()
+            # Niveau vocal normalisé [0.0..1.0] pour l'animation temps réel du HUD (< 20 µs)
+            rms = float(np.sqrt(np.mean(chunk.astype(np.float32) ** 2)))
+            norm = min(1.0, max(0.0, (rms - 150.0) / 2600.0))
+            self._level = norm ** 0.65
             with self._lock:
-                self.frames.append(indata.copy())
+                self.frames.append(chunk)
+
+    def get_level(self):
+        """Retourne le niveau micro instantané normalisé [0.0..1.0] sans blocage."""
+        return self._level if self.is_recording else 0.0
 
     def _try_open_stream(self, device, samplerate):
         """Ouvre et démarre un flux audio persistant."""
@@ -123,6 +133,7 @@ class AudioRecorder:
         """
         with self._lock:
             self.is_recording = False
+            self._level = 0.0
             self.duration = time.time() - self.start_time
             if not self.frames:
                 return None, 0.0

@@ -13,6 +13,11 @@ import sounddevice as sd
 
 if sys.platform == 'win32':
     try:
+        import ctypes
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        pass
+    try:
         if hasattr(sys.stdout, 'reconfigure'):
             sys.stdout.reconfigure(encoding='utf-8', errors='replace', line_buffering=True)
         if hasattr(sys.stderr, 'reconfigure'):
@@ -243,7 +248,13 @@ def main():
 
             # Ne proposer la clé API que si le mode Cloud Gemini est actif sans clé
             if engine == 'gemini' and (not api_key or api_key.strip() in ['VOTRE_CLE_GEMINI_AI_STUDIO', '']):
-                subprocess.Popen(['pythonw.exe', os.path.join(PYTHON_DIR, 'changer_cle_api.py')], cwd=BASE_DIR, shell=True)
+                pyw = sys.executable.replace('python.exe', 'pythonw.exe')
+                if not os.path.exists(pyw):
+                    pyw = 'pythonw.exe'
+                subprocess.Popen(
+                    [pyw, os.path.join(PYTHON_DIR, 'sodio_dialogs.py'), 'api'],
+                    cwd=BASE_DIR, creationflags=0x08000000, close_fds=True
+                )
 
             from history_manager import purge_old_recordings
             try:
@@ -259,7 +270,10 @@ def main():
                 api_key=api_key,
                 model_name=model_name
             )
-            hud = FloatingHUD(enabled=config.get('floating_hud', True))
+            hud = FloatingHUD(
+                enabled=config.get('floating_hud', True),
+                level_provider=recorder.get_level
+            )
 
             set_reload_callback(lambda: reload_configuration(force=True))
             reload_configuration(force=False)
@@ -294,7 +308,7 @@ def main():
         print("\nArrêt demandé.")
     finally:
         if hud:
-            hud.hide()
+            hud.close()
         if recorder:
             recorder.close()
         stop_tray()

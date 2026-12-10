@@ -1,9 +1,9 @@
-# Sodio (Sonic-Audio)
+# Sodio (Sonic-Audio) — V2
 
 <p align="center">
   <img src="assets/sodio_logo.png" alt="Sodio Logo" width="180" style="border-radius: 24px; box-shadow: 0 8px 32px rgba(157, 78, 221, 0.4);" />
   <br>
-  <em>Application Windows ultra-rapide de dictée vocale</em>
+  <em>Application Windows ultra-rapide de dictée vocale — Version 2.0</em>
 </p>
 
 ---
@@ -19,16 +19,25 @@ Propulsée par un double moteur d'intelligence artificielle :
 
 ---
 
+## Nouveautés de la V2
+
+* **Refonte complète de l'interface (UI lissée) :** Nouveau kit graphique anti-aliasé (cartes arrondies, boutons à fondu, interrupteurs animés, menus déroulants arrondis), rendu net sur écrans haute densité (DPI), icônes vectorielles `Segoe Fluent Icons` et barre de titre sombre native Windows 11.
+* **Pilule flottante dynamique transparente (Win32 Layered) :** Remplacement de l'ancien carré par une pilule translucide sans bord crénelé (`UpdateLayeredWindow` per-pixel alpha), click-through, 0 % CPU au repos, avec **5 barres d'onde réactives en temps réel à la voix** (rouge) et une onde dorée fluide pendant la transcription (jaune/or).
+* **Zéro terminal depuis les icônes cachées :** Toutes les actions de la zone de notification (changement de micro, capture du raccourci clavier, gestion du lexique, clé API Gemini) ouvrent désormais des fenêtres natives aux couleurs de Sodio.
+* **Optimisation & isolation des processus :** Chaque fenêtre tourne dans un processus léger indépendant (`pythonw.exe`) pour garantir zéro ralentissement sur le moteur de dictée Whisper CUDA, avec tests de vitesse/API asynchrones et synchronisation à chaud.
+
+---
+
 ## Caractéristiques Principales
 
 * **Vitesse Instantanée :** Traitement in-memory ultra-rapide (< 0.3s sur GPU NVIDIA CUDA).
 * **100% Souverain & Hors-Ligne :** Aucune dépendance aux serveurs distants en mode local Whisper.
 * **Déclenchement Global :** Raccourci clavier universel non-bloquant (`F4` par défaut, personnalisable) sans voler le focus de la fenêtre active.
-* **HUD Flottant Discret :** Mini-témoin visuel épuré indiquant l'état d'enregistrement (rouge) et de transcription (jaune).
-* **System Tray Windows :** Intégration complète dans la zone de notification avec menu contextuel rapide et accès aux paramètres.
+* **Pilule HUD Dynamique :** Indicateur flottant transparent et réactif à la voix (rouge = écoute, jaune/or = transcription), 0 % CPU au repos.
+* **System Tray Windows :** Intégration complète dans la zone de notification avec menu contextuel et fenêtres de configuration dédiées.
 * **Lexique Personnalisé :** Retranscription fidèle du vocabulaire technique, noms propres, acronymes et termes spécifiques avec amorçage Whisper.
-* **Tableau de Bord Moderne :** Interface graphique pour configurer les moteurs, régler le micro, tester la vitesse et gérer le vocabulaire.
-* **Historique Local (24h) :** Réécoute des dictées, réinjection ou copie en un clic, avec purge automatique quotidienne des fichiers audio temporaires.
+* **Tableau de Bord Moderne V2 :** Interface sombre Violet & Or pour piloter les moteurs IA, régler le micro, tester la vitesse et gérer le vocabulaire.
+* **Historique Local (24h) :** Réécoute des dictées, réinjection, retranscription à la demande et copie en un clic, avec purge automatique quotidienne.
 
 ---
 
@@ -37,8 +46,8 @@ Propulsée par un double moteur d'intelligence artificielle :
 * **Langage & Runtime :** Python 3.10+ (compatible `pythonw.exe` pour exécution silencieuse en arrière-plan).
 * **IA Locale :** `faster-whisper` (CTranslate2, CUDA 12, CuDNN, INT8 / FP16).
 * **IA Cloud :** Google Gemini Flash-Lite multimodal (`google-genai` / REST API).
-* **Audio & Capture :** `sounddevice` (enregistrement in-memory 16 kHz mono), `scipy` / `wave` (traitement direct sans I/O disque superflue).
-* **Interface Graphique :** `customtkinter` / `tkinter`, `pystray` / `Pillow` (System Tray Windows).
+* **Audio & Capture :** `sounddevice` (enregistrement in-memory 16 kHz mono + analyse temps réel du niveau vocal), `scipy` / `wave`.
+* **Interface Graphique & HUD :** `tkinter` + `Pillow` (composants arrondis anti-aliasés sur mesure), Win32 Layered API (`UpdateLayeredWindow` per-pixel alpha), `pystray` (System Tray Windows).
 * **Interactions Windows :** `keyboard` (hook global low-level), `pyperclip` et simulation de frappe pour l'injection directe.
 
 ---
@@ -79,11 +88,20 @@ Sodio/
     transcriber.py         # Moteur de transcription (Whisper Local CUDA / Gemini)
     audio_recorder.py      # Capture audio in-memory 16 kHz
     injector.py            # Injection du texte transcrit au curseur
-    floating_hud.py        # Mini-badge discret d'état (enregistrement / transcription)
+    floating_hud.py        # Pilule flottante transparente Win32 réactive à la voix (0 % CPU au repos)
+    hud_renderer.py        # Rendu anti-aliasé PIL/NumPy de la pilule dynamique (Rouge / Or)
+    hud_win32.py           # Déclarations Win32 Layered Window (per-pixel alpha, click-through)
     tray_app.py            # Icône et menu dans la zone de notification Windows
     gui_app.py             # Tableau de bord principal
-    gui_tabs.py            # Onglets de configuration (Moteurs IA, Audio, Raccourcis)
+    gui_tabs.py            # Façade des onglets (tab_general, tab_engines, tab_lexique, tab_legal)
     gui_history.py         # Visualiseur et lecteur d'historique des dictées
+    ui_theme.py            # Thème Violet & Or, DPI haute densité et barre Windows 11 sombre
+    ui_kit.py              # Composants anti-aliasés (cartes arrondies, boutons à fondu)
+    ui_controls.py         # Contrôles stylés (interrupteurs, menus déroulants, champs, gabarits)
+    sodio_dialogs.py       # Lanceur des fenêtres rapides (micro, raccourci, lexique, clé API)
+    dialog_mic.py          # Fenêtre « Changer de microphone »
+    dialog_hotkey.py       # Fenêtre « Changer le raccourci »
+    dialog_lexique.py      # Fenêtre « Lexique personnel »
     history_manager.py     # Gestion de l'historique local et purge automatique
     lexique_manager.py     # Gestion du lexique et des termes personnalisés
     sound_effects.py       # Gestion des retours sonores (optionnel)

@@ -7,7 +7,6 @@ import os
 import sys
 import json
 import subprocess
-import threading
 import sounddevice as sd
 from PIL import Image
 import pystray
@@ -16,8 +15,6 @@ from pystray import MenuItem as Item, Menu
 PYTHON_DIR = os.path.dirname(os.path.abspath(__file__))
 BASE_DIR = os.path.dirname(PYTHON_DIR)
 CONFIG_PATH = os.path.join(BASE_DIR, 'config', 'config.json')
-LEXIQUE_PATH = os.path.join(BASE_DIR, 'config', 'lexique.json')
-HISTORY_FILE = os.path.join(BASE_DIR, 'history', 'history.json')
 ICON_PATH = os.path.join(BASE_DIR, 'assets', 'icon.png')
 
 _tray_icon = None
@@ -49,64 +46,42 @@ def get_current_mic_name():
     except Exception:
         return "Micro par défaut"
 
+def _gui_python():
+    """pythonw.exe (aucune console) correspondant à l'interpréteur courant."""
+    exe = sys.executable
+    if exe.lower().endswith('python.exe'):
+        candidate = exe[:-len('python.exe')] + 'pythonw.exe'
+        if os.path.exists(candidate):
+            return candidate
+    return exe
+
+def _spawn_gui(script, *args):
+    """Lance une fenêtre Sodio dans un processus indépendant et léger (sans terminal).
+    N'impacte jamais le moteur de dictée : rien n'est importé dans ce processus."""
+    try:
+        subprocess.Popen(
+            [_gui_python(), os.path.join(PYTHON_DIR, script), *args],
+            cwd=BASE_DIR,
+            creationflags=0x08000000,  # CREATE_NO_WINDOW
+            close_fds=True
+        )
+    except Exception as e:
+        print(f"⚠️ [Tray] Impossible d'ouvrir {script}: {e}")
+
 def on_open_dashboard(icon=None, item=None):
     """Ouvre le Tableau de bord complet Sodio."""
-    script_path = os.path.join(PYTHON_DIR, 'gui_app.py')
-    subprocess.Popen(['pythonw.exe', script_path], cwd=BASE_DIR, shell=True)
+    _spawn_gui('gui_app.py')
+
+def on_open_engines(icon=None, item=None):
+    _spawn_gui('gui_app.py', '--tab', 'keys')
 
 def on_change_api_key(icon=None, item=None):
-    """Ouvre la boîte de dialogue de configuration de la clé API Gemini."""
-    script_path = os.path.join(PYTHON_DIR, 'changer_cle_api.py')
-    subprocess.Popen(['pythonw.exe', script_path], cwd=BASE_DIR, shell=True)
+    """Ouvre la fenêtre de configuration de la clé API Gemini."""
+    _spawn_gui('sodio_dialogs.py', 'api')
 
-def on_add_lexique_word(icon, item):
-    """Ouvre une boîte de dialogue Windows native pour ajouter un mot technique."""
-    def _prompt():
-        try:
-            import tkinter as tk
-            from tkinter import simpledialog, messagebox
-
-            root = tk.Tk()
-            root.withdraw()
-            root.attributes('-topmost', True)
-
-            word = simpledialog.askstring(
-                "Sodio — Lexique Personnel",
-                "Entrez le mot ou nom propre à ajouter :",
-                parent=root
-            )
-
-            if word and word.strip():
-                clean_word = word.strip()
-                lex_data = {}
-                if os.path.exists(LEXIQUE_PATH):
-                    try:
-                        with open(LEXIQUE_PATH, 'r', encoding='utf-8-sig') as f:
-                            lex_data = json.load(f)
-                    except Exception:
-                        pass
-
-                key = 'mots_cles_perso' if 'mots_cles_perso' in lex_data else 'mots_cles_phoenix'
-                mots = lex_data.get(key, [])
-                if clean_word not in mots:
-                    mots.append(clean_word)
-                    lex_data[key] = mots
-                    with open(LEXIQUE_PATH, 'w', encoding='utf-8') as f:
-                        json.dump(lex_data, f, ensure_ascii=False, indent=2)
-                    messagebox.showinfo(
-                        "Sodio",
-                        f"✅ '{clean_word}' a été ajouté avec succès à votre lexique !"
-                    )
-                    if _reload_callback:
-                        _reload_callback()
-                    update_tray_menu()
-                else:
-                    messagebox.showinfo("Sodio", f"ℹ️ '{clean_word}' est déjà dans le lexique.")
-            root.destroy()
-        except Exception as e:
-            print(f"Erreur ajout lexique: {e}")
-
-    threading.Thread(target=_prompt, daemon=True).start()
+def on_add_lexique_word(icon=None, item=None):
+    """Ouvre la fenêtre du lexique personnel (ajout / suppression de mots)."""
+    _spawn_gui('sodio_dialogs.py', 'lexique')
 
 def on_reload_config(icon=None, item=None):
     """Déclenche manuellement le rechargement de la configuration."""
@@ -114,23 +89,14 @@ def on_reload_config(icon=None, item=None):
         _reload_callback()
     update_tray_menu()
 
-def on_change_hotkey(icon, item):
-    script_path = os.path.join(PYTHON_DIR, 'changer_raccourci.py')
-    subprocess.Popen(['cmd.exe', '/c', 'start', 'python', script_path], cwd=BASE_DIR, shell=True)
+def on_change_hotkey(icon=None, item=None):
+    _spawn_gui('sodio_dialogs.py', 'hotkey')
 
-def on_change_mic(icon, item):
-    script_path = os.path.join(PYTHON_DIR, 'changer_micro.py')
-    subprocess.Popen(['cmd.exe', '/c', 'start', 'python', script_path], cwd=BASE_DIR, shell=True)
+def on_change_mic(icon=None, item=None):
+    _spawn_gui('sodio_dialogs.py', 'mic')
 
-def on_view_history(icon, item):
-    if os.path.exists(HISTORY_FILE):
-        os.startfile(HISTORY_FILE)
-    else:
-        os.startfile(os.path.join(BASE_DIR, 'history'))
-
-def on_open_lexique(icon, item):
-    if os.path.exists(LEXIQUE_PATH):
-        os.startfile(LEXIQUE_PATH)
+def on_view_history(icon=None, item=None):
+    _spawn_gui('gui_app.py', '--tab', 'history')
 
 def on_quit(icon, item):
     global _tray_icon
@@ -158,14 +124,13 @@ def create_tray_menu():
         Item(f"🎙️ Micro : {mic_name}", lambda icon, item: None, enabled=False),
         Item(engine_status, lambda icon, item: None, enabled=False),
         Menu.SEPARATOR,
-        Item("⚡ Configurer les Moteurs IA (Whisper / Gemini)...", on_open_dashboard),
-        Item("➕ Ajouter un mot au lexique...", on_add_lexique_word),
+        Item("⚡ Configurer les Moteurs IA (Whisper / Gemini)...", on_open_engines),
+        Item("📖 Gérer le lexique personnel...", on_add_lexique_word),
         Item("⌨️ Changer le raccourci clavier...", on_change_hotkey),
         Item("🎙️ Changer de microphone...", on_change_mic),
         Menu.SEPARATOR,
         Item("🔄 Recharger la configuration", on_reload_config),
         Item("📜 Consulter l'historique des dictées", on_view_history),
-        Item("📖 Ouvrir le fichier lexique", on_open_lexique),
         Menu.SEPARATOR,
         Item("❌ Quitter Sodio", on_quit)
     )
