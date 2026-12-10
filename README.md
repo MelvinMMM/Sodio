@@ -85,7 +85,8 @@ Sodio/
   python/                  # Moteur applicatif Python
     run.py                 # Lanceur principal avec verrou PID mono-instance
     main.py                # Orchestrateur central et écoute globale
-    transcriber.py         # Moteur de transcription (Whisper Local CUDA / Gemini)
+    transcriber.py         # Moteur de transcription (Whisper Local CUDA / Gemini zéro-réflexion)
+    gemini_models.py       # Catalogue multi-générations Gemini, découverte API live et ThinkingConfig
     audio_recorder.py      # Capture audio in-memory 16 kHz
     injector.py            # Injection du texte transcrit au curseur
     floating_hud.py        # Pilule flottante transparente Win32 réactive à la voix (0 % CPU au repos)

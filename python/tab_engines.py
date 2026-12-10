@@ -1,9 +1,15 @@
 """Onglet « Moteurs IA » du tableau de bord Sodio : Whisper local ou Gemini cloud."""
+import time
 import threading
 import webbrowser
 import tkinter as tk
 import ui_theme as T
 import ui_kit as K
+from gemini_models import (
+    merge_model_lists,
+    fetch_available_gemini_models,
+    ping_gemini_model,
+)
 
 WHISPER_MODELS = ['small', 'base', 'tiny', 'medium']
 WHISPER_NOTES = {
@@ -12,7 +18,6 @@ WHISPER_NOTES = {
     'tiny': 'Ultra-rapide : vitesse maximale (~0,1 s) pour les dictées simples',
     'medium': 'Haute fidélité : vocabulaire complexe et longs discours',
 }
-GEMINI_MODELS = ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3-flash-preview']
 
 
 def _engine_card(parent, title, subtitle, engine_id, select):
@@ -94,24 +99,20 @@ def build_keys_tab(parent, cfg, save_fn):
 
         def _work():
             try:
-                import time
                 import numpy as np
                 from transcriber import Transcriber
                 t = Transcriber(engine='local_whisper', local_model_size=size)
                 audio = np.zeros(16000, dtype=np.float32)
                 t0 = time.time()
                 list(t.local_model.transcribe(audio, language='fr', vad_filter=False)[0])
-                ms = (time.time() - t0) * 1000
-                msg, color = f'✓ Moteur local validé en {ms:.0f} ms', T.SUCCESS
+                msg, color = f'✓ Moteur local validé en {(time.time() - t0) * 1000:.0f} ms', T.SUCCESS
             except Exception as ex:
                 msg, color = f'Erreur : {str(ex)[:60]}', T.DANGER
-
-            def _done():
-                if frame.winfo_exists():
-                    btn_wh_test.set_text('Tester la vitesse')
-                    btn_wh_test.set_enabled(True)
-                    wh_status.config(text=msg, fg=color)
-            frame.after(0, _done)
+            frame.after(0, lambda: frame.winfo_exists() and (
+                btn_wh_test.set_text('Tester la vitesse'),
+                btn_wh_test.set_enabled(True),
+                wh_status.config(text=msg, fg=color),
+            ))
 
         threading.Thread(target=_work, daemon=True).start()
 
@@ -120,7 +121,7 @@ def build_keys_tab(parent, cfg, save_fn):
     wh_status.pack(side='left', padx=(T.S(12), 0))
 
     # ------------------------------------------------ Gemini cloud
-    gem = _engine_card(frame, 'Google Gemini', 'Moteur cloud multimodal (clé API requise)', 'gemini', select)
+    gem = _engine_card(frame, 'Google Gemini', 'Moteur cloud multimodal — mode zéro réflexion activé', 'gemini', select)
     gem.pack(fill='x')
     cards['gemini'] = gem
     gb = gem.body
@@ -147,34 +148,59 @@ def build_keys_tab(parent, cfg, save_fn):
         entry_card.entry.config(show='' if hidden else '•')
         btn_show.set_text('Masquer' if hidden else 'Afficher')
 
+    def sync_models(show_feedback=False):
+        key = key_var.get().strip()
+        if not key or key == 'VOTRE_CLE_GEMINI_AI_STUDIO':
+            if show_feedback:
+                gem_status.config(text='Renseigne ta clé API pour actualiser.', fg=T.TEXT_MUTED)
+            return
+        if show_feedback:
+            btn_sync.set_enabled(False)
+            gem_status.config(text='Synchronisation des modèles Google…', fg=T.TEXT_MUTED)
+
+        def _work():
+            try:
+                live = fetch_available_gemini_models(key)
+                merged = merge_model_lists(live, mod_var.get())
+                msg, color = f'✓ {len(merged)} modèles disponibles (dont {len(live)} live)', T.SUCCESS
+            except Exception as ex:
+                merged, msg, color = None, f'Synchro impossible : {str(ex)[:45]}', T.DANGER
+
+            def _done():
+                if not frame.winfo_exists():
+                    return
+                if merged:
+                    mod_combo.combo.configure(values=merged)
+                if show_feedback:
+                    btn_sync.set_enabled(True)
+                    gem_status.config(text=msg, fg=color)
+            frame.after(0, _done)
+
+        threading.Thread(target=_work, daemon=True).start()
+
     def test_key():
         key = key_var.get().strip()
         if not key:
             gem_status.config(text='Renseigne ta clé API d\u2019abord.', fg=T.DANGER)
             return
+        chosen = mod_var.get().strip() or 'gemini-flash-lite-latest'
         btn_gem_test.set_enabled(False)
         btn_gem_test.set_text('Test…')
-        gem_status.config(text='Test de connexion Google…', fg=T.TEXT_MUTED)
+        gem_status.config(text=f'Test de {chosen}…', fg=T.TEXT_MUTED)
 
         def _work():
-            try:
-                from google import genai
-                client = genai.Client(api_key=key)
-                r = client.models.generate_content(model='gemini-flash-lite-latest', contents='ping')
-                ok = bool(r and r.text)
-                msg = '✓ Connexion réussie à Google Gemini' if ok else 'Réponse inattendue.'
-                color = T.SUCCESS if ok else T.DANGER
-            except Exception as ex:
-                ok, msg, color = False, f'Erreur : {str(ex)[:55]}', T.DANGER
+            ok, msg = ping_gemini_model(key, chosen)
 
             def _done():
-                if frame.winfo_exists():
-                    btn_gem_test.set_text('Tester la clé')
-                    btn_gem_test.set_enabled(True)
-                    gem_status.config(text=msg, fg=color)
-                    if ok:
-                        cfg['api_key'] = key
-                        save_fn(cfg)
+                if not frame.winfo_exists():
+                    return
+                btn_gem_test.set_text('Tester la clé')
+                btn_gem_test.set_enabled(True)
+                gem_status.config(text=msg, fg=T.SUCCESS if ok else T.DANGER)
+                if ok:
+                    cfg['api_key'] = key
+                    save_fn(cfg)
+                    sync_models(show_feedback=False)
             frame.after(0, _done)
 
         threading.Thread(target=_work, daemon=True).start()
@@ -191,14 +217,20 @@ def build_keys_tab(parent, cfg, save_fn):
     row = tk.Frame(gb, bg=T.BG_CARD)
     row.pack(fill='x', pady=(T.S(12), 0))
     tk.Label(row, text='Modèle Gemini', font=T.f(10), fg=T.TEXT, bg=T.BG_CARD).pack(side='left')
-    cur_m = cfg.get('model_name', GEMINI_MODELS[0])
-    mod_var = tk.StringVar(value=cur_m if cur_m in GEMINI_MODELS else GEMINI_MODELS[0])
+    cur_m = cfg.get('model_name', 'gemini-flash-lite-latest')
+    models = merge_model_lists(current_model=cur_m)
+    mod_var = tk.StringVar(value=cur_m if cur_m in models else models[0])
 
     def on_model():
         cfg['model_name'] = mod_var.get()
         save_fn(cfg)
 
-    K.make_combo(row, mod_var, GEMINI_MODELS, width=28, command=on_model).pack(side='left', padx=(T.S(12), 0))
+    mod_combo = K.make_combo(row, mod_var, models, width=30, command=on_model)
+    mod_combo.pack(side='left', padx=(T.S(12), 0))
+    btn_sync = K.RoundButton(row, '↻ Liste API', lambda: sync_models(show_feedback=True),
+                             'ghost', height=34, size=9)
+    btn_sync.pack(side='left', padx=(T.S(8), 0))
 
     refresh_cards()
+    sync_models(show_feedback=False)
     return frame

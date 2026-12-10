@@ -68,12 +68,13 @@ except ImportError:
     GENAI_AVAILABLE = False
 
 from lexique_manager import load_lexique, build_system_instruction
-
-FALLBACK_MODELS = [
-    "gemini-flash-lite-latest",
-    "gemini-3.5-flash-lite",
-    "gemini-3-flash-preview"
-]
+from gemini_models import (
+    FALLBACK_MODELS,
+    get_thinking_strategies,
+    build_thinking_config,
+    remember_thinking_mode,
+    is_thinking_argument_error,
+)
 
 # Cache singleton pour les modèles locaux (évite de recharger le modèle à chaque dictée)
 _LOCAL_WHISPER_CACHE = {}
@@ -209,16 +210,25 @@ class Transcriber:
             except Exception as e:
                 print(f"⚠️ [Transcriber] Erreur warmup local: {e}")
 
-        # 2. Warmup Gemini Cloud
+        # 2. Warmup Gemini Cloud (pré-chauffe TCP + mémorise le mode zéro-réflexion du modèle actif)
         if self.client is not None:
-            try:
-                self.client.models.generate_content(
-                    model=self.model_name,
-                    contents="ping",
-                    config=types.GenerateContentConfig(max_output_tokens=1)
-                )
-            except Exception:
-                pass
+            for think_mode in get_thinking_strategies(self.model_name):
+                try:
+                    kw = {"max_output_tokens": 1}
+                    tc = build_thinking_config(types, think_mode)
+                    if tc is not None:
+                        kw["thinking_config"] = tc
+                    self.client.models.generate_content(
+                        model=self.model_name,
+                        contents="ping",
+                        config=types.GenerateContentConfig(**kw)
+                    )
+                    remember_thinking_mode(self.model_name, think_mode)
+                    break
+                except Exception as e:
+                    if think_mode is not None and is_thinking_argument_error(str(e)):
+                        continue
+                    break
 
     def transcribe(self, wav_bytes, duration):
         start_time = time.time()
@@ -313,46 +323,54 @@ class Transcriber:
 
         last_error = None
         for current_model in models_to_try:
-            try:
-                config_params = {
-                    "system_instruction": system_instruction,
-                    "temperature": 0.0,
-                    "max_output_tokens": 1024,
-                }
-                if any(v in current_model for v in ["3.6", "3.7", "3.8"]):
-                    try:
-                        config_params["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
-                    except Exception:
-                        pass
+            strategies = get_thinking_strategies(current_model)
+            model_failed = False
+            for think_mode in strategies:
+                try:
+                    config_params = {
+                        "system_instruction": system_instruction,
+                        "temperature": 0.0,
+                        "max_output_tokens": 1024,
+                    }
+                    tc = build_thinking_config(types, think_mode)
+                    if tc is not None:
+                        config_params["thinking_config"] = tc
 
-                response = self.client.models.generate_content(
-                    model=current_model,
-                    contents=[audio_part, prompt],
-                    config=types.GenerateContentConfig(**config_params)
-                )
+                    response = self.client.models.generate_content(
+                        model=current_model,
+                        contents=[audio_part, prompt],
+                        config=types.GenerateContentConfig(**config_params)
+                    )
+                    remember_thinking_mode(current_model, think_mode)
 
-                raw_text = response.text or ""
-                cleaned = raw_text.strip()
-                if cleaned.startswith('"') and cleaned.endswith('"'):
-                    cleaned = cleaned[1:-1].strip()
+                    raw_text = response.text or ""
+                    cleaned = raw_text.strip()
+                    if cleaned.startswith('"') and cleaned.endswith('"'):
+                        cleaned = cleaned[1:-1].strip()
 
-                prompt_echoes = [
-                    "transcris fidèlement les paroles de cet enregistrement audio.",
-                    "transcris fidèlement les paroles",
-                    "transcris cet audio",
-                    "transcris cet audio mot à mot.",
-                    "transcris strictement cet enregistrement audio en français avec une ponctuation naturelle.",
-                    "transcris strictement cet enregistrement audio en français"
-                ]
-                if cleaned.lower() in prompt_echoes:
-                    cleaned = ""
+                    prompt_echoes = [
+                        "transcris fidèlement les paroles de cet enregistrement audio.",
+                        "transcris fidèlement les paroles",
+                        "transcris cet audio",
+                        "transcris cet audio mot à mot.",
+                        "transcris strictement cet enregistrement audio en français avec une ponctuation naturelle.",
+                        "transcris strictement cet enregistrement audio en français"
+                    ]
+                    if cleaned.lower() in prompt_echoes:
+                        cleaned = ""
 
-                elapsed = time.time() - start_time
-                return cleaned, elapsed
+                    elapsed = time.time() - start_time
+                    return cleaned, elapsed
 
-            except Exception as e:
-                last_error = str(e)
-                print(f"🔄 [Transcriber] Bascule Gemini depuis {current_model} ({last_error[:60]}...)...")
+                except Exception as e:
+                    last_error = str(e)
+                    # Si seul le paramètre ThinkingConfig est rejeté (400), retenter le même modèle avec le mode suivant
+                    if think_mode is not None and is_thinking_argument_error(last_error):
+                        continue
+                    print(f"🔄 [Transcriber] Bascule Gemini depuis {current_model} ({last_error[:60]}...)...")
+                    model_failed = True
+                    break
+            if model_failed:
                 continue
 
         elapsed = time.time() - start_time
