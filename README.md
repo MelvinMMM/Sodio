@@ -14,6 +14,7 @@ Propulsée par un double moteur d'intelligence artificielle :
 1. **Local Whisper (Par défaut) :** Exécution 100% locale sur la machine (accélération GPU NVIDIA CUDA float16 ou CPU INT8 via `faster-whisper`), garantissant une réponse quasi-instantanée, zéro latence réseau, zéro quota et une confidentialité absolue hors-ligne.
 2. **Google Gemini Flash-Lite :** Moteur cloud multimodal connecté pour utilisation distante ou fallback.
 
+* **Compatibilité :** Windows 10 / 11 uniquement (non compatible macOS)
 * **Auteur :** Melvin Mateta
 * **Portfolio :** [https://melvinmateta.netlify.app/](https://melvinmateta.netlify.app/)
 
