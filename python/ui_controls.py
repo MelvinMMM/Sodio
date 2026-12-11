@@ -184,7 +184,7 @@ def build_header(parent, title, subtitle):
     row = tk.Frame(header, bg=T.BG_SIDEBAR)
     row.pack(anchor='w')
     try:
-        tk.Label(row, image=load_logo(T.S(34)), bg=T.BG_SIDEBAR).pack(side='left', padx=(0, T.S(12)))
+        tk.Label(row, image=load_logo(T.S(46)), bg=T.BG_SIDEBAR).pack(side='left', padx=(0, T.S(12)))
     except Exception:
         pass
     col = tk.Frame(row, bg=T.BG_SIDEBAR)

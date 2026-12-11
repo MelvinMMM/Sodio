@@ -85,6 +85,7 @@
     "refonte",
     "push",
     "pull",
-    "commit"
+    "commit",
+    "front"
   ]
 }

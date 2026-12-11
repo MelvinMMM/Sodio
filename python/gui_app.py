@@ -85,15 +85,15 @@ class SodioDashboard:
         self.sidebar.pack_propagate(False)
         tk.Frame(self.root, bg=T.BORDER, width=1).pack(side='left', fill='y')
 
-        brand = tk.Frame(self.sidebar, bg=T.BG_SIDEBAR, padx=S(20), pady=S(22))
+        brand = tk.Frame(self.sidebar, bg=T.BG_SIDEBAR, padx=S(18), pady=S(20))
         brand.pack(fill='x')
         try:
-            tk.Label(brand, image=K.load_logo(S(38)), bg=T.BG_SIDEBAR).pack(side='left', padx=(0, S(12)))
+            tk.Label(brand, image=K.load_logo(S(58)), bg=T.BG_SIDEBAR).pack(side='left', padx=(0, S(12)))
         except Exception:
             pass
         col = tk.Frame(brand, bg=T.BG_SIDEBAR)
         col.pack(side='left')
-        tk.Label(col, text='Sodio', font=T.f(16, 'bold'), fg=T.GOLD, bg=T.BG_SIDEBAR).pack(anchor='w')
+        tk.Label(col, text='Sodio', font=T.f(17, 'bold'), fg=T.GOLD, bg=T.BG_SIDEBAR).pack(anchor='w')
         tk.Label(col, text='Sonic-Audio', font=T.f(9), fg=T.VIOLET, bg=T.BG_SIDEBAR).pack(anchor='w')
 
         nav = tk.Frame(self.sidebar, bg=T.BG_SIDEBAR)
