@@ -8,7 +8,6 @@ import sys
 import time
 import threading
 import subprocess
-import keyboard
 import sounddevice as sd
 
 if sys.platform == 'win32':
@@ -40,18 +39,28 @@ from history_manager import save_entry
 from lexique_manager import load_lexique
 from sound_effects import play_feedback_sound
 from floating_hud import FloatingHUD
-from tray_app import run_tray, stop_tray, set_reload_callback, update_tray_menu
+from tray_app import (
+    run_tray, stop_tray, set_reload_callback, update_tray_menu,
+    set_call_toggle_callback, set_call_state,
+)
+from call_recorder import CallRecorder, purge_orphaned_temp_calls, cleanup_temp_files
+from call_transcriber import transcribe_call_tracks
+from call_history import save_call, write_call_state, consume_engine_command
+from win_hotkeys import WinHotkeyManager
 
 toggle_lock = threading.Lock()
 config_lock = threading.Lock()
 
 is_recording = False
+is_call_processing = False
 recorder = None
+call_recorder = None
 transcriber = None
 hud = None
+hotkey_mgr = None
 config = {}
 current_hotkey = None
-hotkey_hook = None
+current_call_hotkey = None
 
 def play_beep(beep_type):
     """Joue un retour sonore uniquement si l'option audio_feedback est activée (désactivée par défaut)."""
@@ -98,12 +107,106 @@ def _process_audio_async(wav_bytes, duration):
         if hud:
             hud.hide()
 
+def _process_call_async(mic_path, sys_path, duration, source_mode, output_device):
+    """Transcrit les deux pistes d'un appel en chronologique sans coller au curseur."""
+    global is_call_processing
+    try:
+        if hud:
+            hud.show_processing()
+        set_call_state('processing')
+        write_call_state('processing', 0.0, source_mode)
+        update_tray_menu()
+        print(f"⏳ [Appel] Transcription de {duration:.1f}s ({source_mode}) en cours...")
+
+        turns, formatted, latency, model_label = transcribe_call_tracks(
+            mic_path, sys_path, transcriber=transcriber, config=config
+        )
+        if turns:
+            save_call(
+                turns=turns,
+                formatted_text=formatted,
+                duration=duration,
+                latency=latency,
+                model=model_label,
+                source_mode=source_mode,
+                output_device=output_device,
+            )
+            print(f"✅ [Appel] {len(turns)} échange(s) transcrits en {latency:.2f}s → enregistrés dans Appels & Audio PC.")
+        else:
+            print("⚠️ [Appel] Aucune parole intelligible détectée sur les pistes.")
+    except Exception as e:
+        print(f"❌ [Appel] Erreur transcription : {e}")
+        play_beep('error')
+    finally:
+        cleanup_temp_files(mic_path, sys_path)
+        is_call_processing = False
+        set_call_state('idle')
+        write_call_state('idle')
+        if hud:
+            hud.hide()
+        update_tray_menu()
+
+def on_call_toggle():
+    """Démarre ou arrête l'écoute Appel / Son PC (Micro + Loopback WASAPI)."""
+    global is_call_processing
+    if call_recorder is None or transcriber is None:
+        print("⏳ [Appel] Initialisation en cours, patientez un instant...")
+        return
+    if is_recording or is_call_processing:
+        print("⚠️ [Appel] Une dictée ou transcription est déjà en cours.")
+        return
+    if not toggle_lock.acquire(blocking=False):
+        return
+
+    try:
+        if not call_recorder.is_recording:
+            capture_mic = bool(config.get('call_capture_mic', True))
+            source_mode = 'Micro + Son PC' if capture_mic else 'Son PC seul'
+            try:
+                out_dev = call_recorder.start(capture_mic=capture_mic)
+                play_beep('start')
+                set_call_state('recording')
+                write_call_state('recording', time.time(), source_mode)
+                if hud:
+                    hud.show_call_recording()
+                update_tray_menu()
+                print(f"\n🎧 [Appel - {current_call_hotkey.upper()}] Écoute active ({source_mode} · {out_dev})...")
+            except Exception as e:
+                print(f"\n❌ [Appel] Impossible de démarrer l'écoute PC : {e}")
+                play_beep('error')
+        else:
+            play_beep('stop')
+            source_mode = 'Micro + Son PC' if call_recorder.capture_mic else 'Son PC seul'
+            out_dev = call_recorder.output_device_name
+            mic_path, sys_path, duration = call_recorder.stop()
+            if duration < 0.8:
+                cleanup_temp_files(mic_path, sys_path)
+                set_call_state('idle')
+                write_call_state('idle')
+                if hud:
+                    hud.hide()
+                update_tray_menu()
+                print("⚠️ [Appel] Enregistrement trop court (< 0.8s), ignoré.")
+                return
+            is_call_processing = True
+            threading.Thread(
+                target=_process_call_async,
+                args=(mic_path, sys_path, duration, source_mode, out_dev),
+                daemon=True,
+            ).start()
+    finally:
+        toggle_lock.release()
+
 def on_hotkey_pressed():
     """Déclenché à chaque appui sur le raccourci (ultra-rapide, non-bloquant)."""
     global is_recording, recorder, transcriber, config, hud
 
     if recorder is None or transcriber is None:
         print("⏳ [Sodio] Initialisation des composants en cours, patientez un instant...")
+        return
+
+    if call_recorder is not None and call_recorder.is_recording:
+        print("⚠️ [Sodio] Mode Appel / Son PC actif : arrêtez-le d'abord avant une dictée rapide.")
         return
 
     if not toggle_lock.acquire(blocking=False):
@@ -142,14 +245,46 @@ def on_hotkey_pressed():
     finally:
         toggle_lock.release()
 
+def _on_system_suspend(reason):
+    """Sécurise l'état si le PC se verrouille ou passe en veille pendant une dictée."""
+    global is_recording
+    print(f"💤 [Système] {reason}")
+    if is_recording:
+        is_recording = False
+        try:
+            if recorder:
+                recorder.stop()
+        except Exception:
+            pass
+        if hud:
+            hud.hide()
+
+def _on_system_resume(reason):
+    """Réarme automatiquement le micro et l'icône après Win+L ou fermeture/réouverture du capot."""
+    global is_recording
+    print(f"🔄 [Système] {reason} → réarmement des raccourcis et du flux audio...")
+    if is_recording:
+        is_recording = False
+        if hud and not (call_recorder and call_recorder.is_recording) and not is_call_processing:
+            hud.hide()
+    # Laisser ~1.2s aux pilotes audio Windows (AMD/Realtek) pour sortir de Modern Standby
+    time.sleep(1.2)
+    if recorder is not None:
+        recorder.recover_after_wake()
+    try:
+        update_tray_menu()
+    except Exception:
+        pass
+
 def reload_configuration(force=False):
     """Recharge dynamiquement la configuration (raccourci, micro, IA, HUD) à chaud."""
-    global config, current_hotkey, hotkey_hook, recorder, transcriber, hud
+    global config, current_hotkey, current_call_hotkey, recorder, transcriber, hud
 
     with config_lock:
         try:
             new_cfg = load_config()
             new_hotkey = new_cfg.get('hotkey', 'f4').strip().lower()
+            new_call_hotkey = new_cfg.get('call_hotkey', 'f6').strip().lower()
             new_mic = new_cfg.get('microphone_index')
             new_engine = new_cfg.get('engine', 'local_whisper')
             new_local_size = new_cfg.get('local_model_size', 'small')
@@ -157,22 +292,27 @@ def reload_configuration(force=False):
             new_api_key = new_cfg.get('api_key', '')
             new_model = new_cfg.get('model_name', 'gemini-flash-lite-latest')
 
-            # 1. Raccourci Clavier
-            if force or (current_hotkey != new_hotkey):
+            # 1. Raccourci Clavier Dictée (Win32 RegisterHotKey immunisé Win+L / Veille)
+            if hotkey_mgr is not None and (force or current_hotkey != new_hotkey):
                 old_display = (current_hotkey or 'AUCUN').upper()
-                if hotkey_hook is not None:
-                    try: keyboard.remove_hotkey(hotkey_hook)
-                    except Exception: pass
-                    hotkey_hook = None
-                try:
-                    hotkey_hook = keyboard.add_hotkey(new_hotkey, on_hotkey_pressed)
-                    current_hotkey = new_hotkey
-                    print(f"🔄 [Live-Reload] Raccourci actif : [{new_hotkey.upper()}] (remplace [{old_display}])")
-                    if not force: play_beep('reload')
-                except Exception as e: print(f"⚠️ Erreur hook raccourci [{new_hotkey}]: {e}")
+                hotkey_mgr.set_hotkey('dictation', new_hotkey, on_hotkey_pressed)
+                current_hotkey = new_hotkey
+                print(f"🔄 [Live-Reload] Raccourci actif : [{new_hotkey.upper()}] (remplace [{old_display}])")
+                if not force: play_beep('reload')
+
+            # 1b. Raccourci Clavier Appel / Son PC
+            if hotkey_mgr is not None and new_call_hotkey and new_call_hotkey != new_hotkey and (force or current_call_hotkey != new_call_hotkey):
+                hotkey_mgr.set_hotkey('call', new_call_hotkey, on_call_toggle)
+                current_call_hotkey = new_call_hotkey
+                print(f"🔄 [Live-Reload] Raccourci Appel / Son PC : [{new_call_hotkey.upper()}]")
+
+            if force and hotkey_mgr is not None:
+                hotkey_mgr.rearm_all()
 
             if recorder is not None and (force or recorder.device_index != new_mic):
                 recorder.set_device(new_mic)
+                if force:
+                    recorder.recover_after_wake()
                 print(f"🔄 [Live-Reload] Microphone mis à jour : Index [{new_mic}]")
 
             # 3. Moteur de transcription IA (Local Whisper ou Gemini)
@@ -226,6 +366,13 @@ def start_config_watcher():
                     last_lex, changed = m, True
             if changed:
                 reload_configuration(force=False)
+            cmd = consume_engine_command()
+            if cmd == 'toggle_call':
+                on_call_toggle()
+            elif cmd == 'start_call' and call_recorder and not call_recorder.is_recording:
+                on_call_toggle()
+            elif cmd == 'stop_call' and call_recorder and call_recorder.is_recording:
+                on_call_toggle()
 
     threading.Thread(target=_loop, daemon=True).start()
 
@@ -235,7 +382,7 @@ def main():
     config = load_config()
 
     def _init_in_background(icon):
-        global config, recorder, transcriber, hud
+        global config, recorder, call_recorder, transcriber, hud, hotkey_mgr
         try:
             if icon is not None and hasattr(icon, 'visible') and not icon.visible:
                 icon.visible = True
@@ -259,10 +406,13 @@ def main():
             from history_manager import purge_old_recordings
             try:
                 purge_old_recordings(hours=24)
+                purge_orphaned_temp_calls()
+                write_call_state('idle')
             except Exception:
                 pass
 
             recorder = AudioRecorder(device_index=mic_idx)
+            call_recorder = CallRecorder(mic_recorder=recorder)
             transcriber = Transcriber(
                 engine=engine,
                 local_model_size=local_size,
@@ -270,12 +420,24 @@ def main():
                 api_key=api_key,
                 model_name=model_name
             )
+
+            def _hud_level():
+                if call_recorder is not None and call_recorder.is_recording:
+                    return call_recorder.get_level()
+                return recorder.get_level() if recorder is not None else 0.0
+
             hud = FloatingHUD(
                 enabled=config.get('floating_hud', True),
-                level_provider=recorder.get_level
+                level_provider=_hud_level
+            )
+            hotkey_mgr = WinHotkeyManager(
+                on_resume=_on_system_resume,
+                on_suspend=_on_system_suspend,
+                on_taskbar=update_tray_menu,
             )
 
             set_reload_callback(lambda: reload_configuration(force=True))
+            set_call_toggle_callback(on_call_toggle)
             reload_configuration(force=False)
             start_config_watcher()
             threading.Thread(target=transcriber.warmup, daemon=True).start()
@@ -307,6 +469,11 @@ def main():
     except KeyboardInterrupt:
         print("\nArrêt demandé.")
     finally:
+        if hotkey_mgr:
+            hotkey_mgr.close()
+        if call_recorder:
+            call_recorder.close()
+        write_call_state('idle')
         if hud:
             hud.close()
         if recorder:

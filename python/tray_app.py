@@ -19,10 +19,20 @@ ICON_PATH = os.path.join(BASE_DIR, 'assets', 'icon.png')
 
 _tray_icon = None
 _reload_callback = None
+_call_toggle_callback = None
+_call_state = 'idle'
 
 def set_reload_callback(cb):
     global _reload_callback
     _reload_callback = cb
+
+def set_call_toggle_callback(cb):
+    global _call_toggle_callback
+    _call_toggle_callback = cb
+
+def set_call_state(state):
+    global _call_state
+    _call_state = state or 'idle'
 
 def get_config():
     if os.path.exists(CONFIG_PATH):
@@ -98,6 +108,13 @@ def on_change_mic(icon=None, item=None):
 def on_view_history(icon=None, item=None):
     _spawn_gui('gui_app.py', '--tab', 'history')
 
+def on_view_calls(icon=None, item=None):
+    _spawn_gui('gui_app.py', '--tab', 'calls')
+
+def on_toggle_call(icon=None, item=None):
+    if _call_toggle_callback:
+        _call_toggle_callback()
+
 def on_quit(icon, item):
     global _tray_icon
     if _tray_icon:
@@ -106,8 +123,16 @@ def on_quit(icon, item):
 def create_tray_menu():
     cfg = get_config()
     hotkey = cfg.get('hotkey', 'f4').upper()
+    call_hk = cfg.get('call_hotkey', 'f6').upper()
     mic_name = get_current_mic_name()
     engine = cfg.get('engine', 'local_whisper')
+
+    if _call_state == 'recording':
+        call_item = Item(f"⏹️ Arrêter l'écoute Audio PC / Appel [{call_hk}]", on_toggle_call)
+    elif _call_state == 'processing':
+        call_item = Item("⏳ Transcription Audio PC en cours...", lambda i, it: None, enabled=False)
+    else:
+        call_item = Item(f"🎧 Transcrire Audio PC / Appel [{call_hk}]", on_toggle_call)
 
     if engine == 'local_whisper':
         model_size = cfg.get('local_model_size', 'small').upper()
@@ -123,6 +148,9 @@ def create_tray_menu():
         Item(f"⚡ Sodio : Prêt [{hotkey}]", lambda icon, item: None, enabled=False),
         Item(f"🎙️ Micro : {mic_name}", lambda icon, item: None, enabled=False),
         Item(engine_status, lambda icon, item: None, enabled=False),
+        Menu.SEPARATOR,
+        call_item,
+        Item("📞 Transcriptions d'appels & audio PC", on_view_calls),
         Menu.SEPARATOR,
         Item("⚡ Configurer les Moteurs IA (Whisper / Gemini)...", on_open_engines),
         Item("📖 Gérer le lexique personnel...", on_add_lexique_word),

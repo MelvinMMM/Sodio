@@ -101,7 +101,7 @@ class FloatingHUD:
     def _sync_state(self):
         with self._lock:
             desired = self._desired
-        if desired in ('recording', 'processing'):
+        if desired in ('recording', 'call', 'processing'):
             self._mode = desired
             if not self._visible:
                 self._pos = self._compute_position(self._renderer.width, self._renderer.height)
@@ -132,13 +132,13 @@ class FloatingHUD:
         with self._lock:
             desired = self._desired
 
-        if desired in ('recording', 'processing'):
+        if desired in ('recording', 'call', 'processing'):
             self._mode = desired
             self._alpha = min(1.0, self._alpha + dt / 0.11)
         else:
             self._alpha = max(0.0, self._alpha - dt / 0.14)
 
-        if self._mode == 'recording' and self._level_provider:
+        if self._mode in ('recording', 'call') and self._level_provider:
             try:
                 raw = float(self._level_provider())
             except Exception:
@@ -226,8 +226,12 @@ class FloatingHUD:
             W.user32.PostMessageW(self._hwnd, W.WM_APP_SYNC, 0, 0)
 
     def show_recording(self):
-        """Affiche la pilule rouge réactive à la voix."""
+        """Affiche la pilule rouge réactive à la voix (dictée rapide)."""
         self._set_state('recording')
+
+    def show_call_recording(self):
+        """Affiche la pilule cyan réactive (écoute Appel / Son PC)."""
+        self._set_state('call')
 
     def show_processing(self):
         """Bascule la pilule en jaune/or animé (transcription IA en cours)."""

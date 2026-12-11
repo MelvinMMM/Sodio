@@ -3,7 +3,7 @@
 <p align="center">
   <img src="assets/sodio_logo.png" alt="Sodio Logo" width="180" style="border-radius: 24px; box-shadow: 0 8px 32px rgba(157, 78, 221, 0.4);" />
   <br>
-  <em>Application Windows ultra-rapide de dictée vocale — Version 2.0</em>
+  <em>Application Windows ultra-rapide de dictée vocale & transcription Audio PC — Version 2.2</em>
 </p>
 
 ---
@@ -34,10 +34,11 @@ Propulsée par un double moteur d'intelligence artificielle :
 * **Vitesse Instantanée :** Traitement in-memory ultra-rapide (< 0.3s sur GPU NVIDIA CUDA).
 * **100% Souverain & Hors-Ligne :** Aucune dépendance aux serveurs distants en mode local Whisper.
 * **Déclenchement Global :** Raccourci clavier universel non-bloquant (`F4` par défaut, personnalisable) sans voler le focus de la fenêtre active.
-* **Pilule HUD Dynamique :** Indicateur flottant transparent et réactif à la voix (rouge = écoute, jaune/or = transcription), 0 % CPU au repos.
+* **Pilule HUD Dynamique :** Indicateur flottant transparent et réactif à la voix (rouge = dictée, bleu = audio PC / appel, jaune/or = transcription), 0 % CPU au repos.
 * **System Tray Windows :** Intégration complète dans la zone de notification avec menu contextuel et fenêtres de configuration dédiées.
 * **Lexique Personnalisé :** Retranscription fidèle du vocabulaire technique, noms propres, acronymes et termes spécifiques avec amorçage Whisper.
 * **Tableau de Bord Moderne V2 :** Interface sombre Violet & Or pour piloter les moteurs IA, régler le micro, tester la vitesse et gérer le vocabulaire.
+* **Transcription Audio PC & Appels (WASAPI Loopback) :** Capture directement la sortie audio de Windows (vidéos YouTube, podcasts, tutoriels, réunions, appels) avec ou sans votre microphone en parallèle (`Toi` / `Interlocuteur`) via raccourci dédié (`F6` par défaut), pour obtenir une transcription chronologique stockée en texte seul sans audio lourd ni collage automatique.
 * **Historique Local (24h) :** Réécoute des dictées, réinjection, retranscription à la demande et copie en un clic, avec purge automatique quotidienne.
 
 ---
@@ -86,9 +87,14 @@ Sodio/
   python/                  # Moteur applicatif Python
     run.py                 # Lanceur principal avec verrou PID mono-instance
     main.py                # Orchestrateur central et écoute globale
+    win_hotkeys.py         # Raccourcis noyau Win32 (RegisterHotKey) & réarmement après Win+L / veille
     transcriber.py         # Moteur de transcription (Whisper Local CUDA / Gemini zéro-réflexion)
     gemini_models.py       # Catalogue multi-générations Gemini, découverte API live et ThinkingConfig
-    audio_recorder.py      # Capture audio in-memory 16 kHz
+    audio_recorder.py      # Capture audio in-memory 16 kHz (+ tap non-bloquant pour les appels)
+    call_recorder.py       # Capture double piste synchronisée (Micro + Son PC WASAPI Loopback)
+    call_transcriber.py    # Transcription chronologique Toi / Interlocuteur et déduplication d'écho
+    call_history.py        # Stockage texte seul des appels (history/calls.json) et passerelle IPC
+    tab_calls.py           # Onglet Dashboard « Appels & Audio PC » (copie & export .txt)
     injector.py            # Injection du texte transcrit au curseur
     floating_hud.py        # Pilule flottante transparente Win32 réactive à la voix (0 % CPU au repos)
     hud_renderer.py        # Rendu anti-aliasé PIL/NumPy de la pilule dynamique (Rouge / Or)
@@ -119,4 +125,5 @@ Sodio/
 * En mode **Local Whisper**, toutes les données audio et transcriptions restent 100% locales sur votre machine. Aucun paquet n'est envoyé sur internet.
 * En mode **Cloud Gemini**, les requêtes transitent directement via l'API officielle Google AI Studio avec votre clé privée.
 * Les fichiers de configuration sensibles (`config.json`), l'historique et les enregistrements sont exclus du suivi Git via `.gitignore`.
-* Les enregistrements audio conservés pour consultation locale sont automatiquement supprimés après 24 heures.
+* Les enregistrements audio conservés pour consultation locale sont automatiquement supprimés après 24 heures, et les fichiers audio temporaires du mode Audio PC sont supprimés immédiatement après transcription.
+* **Usage responsable (Audio PC & Appels) :** Si vous utilisez la capture audio pour retranscrire un appel ou une réunion avec d'autres personnes, pensez à prévenir vos interlocuteurs et à recueillir leur consentement au préalable, conformément à la réglementation en vigueur.

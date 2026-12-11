@@ -27,6 +27,7 @@ TABS = [
     ('keys', 'Moteurs IA', '\uE945'),
     ('lexique', 'Lexique perso', '\uE8F1'),
     ('history', 'Historique (24 h)', '\uE81C'),
+    ('calls', 'Audio PC & Appels', '\uE717'),
     ('legal', 'Confidentialité', '\uE72E'),
 ]
 
@@ -190,6 +191,7 @@ class SodioDashboard:
             'keys': lambda: gui_tabs.build_keys_tab(self.content_area, self.cfg, self.save_config),
             'lexique': lambda: gui_tabs.build_lexique_tab(self.content_area),
             'history': lambda: gui_tabs.build_history_tab(self.content_area, self.cfg),
+            'calls': lambda: gui_tabs.build_calls_tab(self.content_area, self.cfg, self.save_config),
             'legal': lambda: gui_tabs.build_legal_tab(self.content_area),
         }
         if tab_id not in builders:

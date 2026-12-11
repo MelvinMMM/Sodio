@@ -91,12 +91,11 @@ def get_whisper_initial_prompt():
         for w in (data.get("mots_cles_perso", []) or data.get("mots_cles_phoenix", [])):
             if w and w not in keywords:
                 keywords.append(w)
-        base = "Dictée vocale en français avec ponctuation naturelle."
         if keywords:
-            return base + " Vocabulaire clé : " + ", ".join(keywords) + "."
-        return base
+            return ", ".join(keywords) + "."
+        return None
     except Exception:
-        return "Dictée vocale en français avec ponctuation naturelle."
+        return None
 
 def apply_lexique_substitutions(text):
     """Applique les remplacements phonétiques configurés dans lexique.json."""
@@ -268,6 +267,8 @@ class Transcriber:
                     vad_filter=True,
                     vad_parameters=dict(min_silence_duration_ms=250),
                     initial_prompt=initial_prompt,
+                    no_speech_threshold=0.55,
+                    compression_ratio_threshold=2.2,
                     temperature=0.0,
                     beam_size=5
                 )

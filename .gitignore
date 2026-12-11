@@ -3,7 +3,9 @@ config/config.json
 
 # Historique des dictées personnelles (confidentiel)
 history/history.json
+history/calls.json
 history/recordings/
+history/tmp_calls/
 history/*.wav
 
 # Fichiers d''exécution temporaires
@@ -28,5 +30,7 @@ Desktop.ini
 
 sodio.pid
 sodio.log
+sodio.cmd
+sodio_call.state
 history/recordings/*.wav
 *.log

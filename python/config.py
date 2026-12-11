@@ -20,6 +20,8 @@ DEFAULT_CONFIG = {
     'api_key': '',
     'model_name': 'gemini-flash-lite-latest',
     'hotkey': 'f4',
+    'call_hotkey': 'f6',
+    'call_capture_mic': True,
     'microphone_index': None,
     'audio_feedback': False,
     'floating_hud': True,

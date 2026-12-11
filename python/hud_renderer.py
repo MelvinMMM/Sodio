@@ -29,6 +29,17 @@ THEMES = {
         'bar_base': (255, 64, 56),
         'bar_peak': (255, 182, 176),
     },
+    'call': {
+        'body': (15, 10, 26, 238),
+        'border': (0, 212, 255, 200),
+        'glow': (0, 212, 255, 76),
+        'inner_glow': (0, 212, 255, 56),
+        'dot': (0, 212, 255, 255),
+        'dot_core': (165, 244, 255, 255),
+        'dot_halo': (0, 212, 255, 90),
+        'bar_base': (0, 198, 255),
+        'bar_peak': (190, 246, 255),
+    },
     'processing': {
         'body': (15, 10, 26, 238),
         'border': (255, 214, 10, 198),
@@ -146,9 +157,10 @@ class HudRenderer:
         cy = ih / 2.0
 
         # 1. Pastille lumineuse gauche + halo respirant concentrique
+        is_live = mode in ('recording', 'call')
         dx = 19.0 * self.scale * ss
-        pulse = 0.5 + 0.5 * math.sin(phase * (3.4 if mode == 'recording' else 4.8))
-        halo_r = (6.4 + 2.4 * pulse + (1.6 * level if mode == 'recording' else 0.0)) * self.scale * ss
+        pulse = 0.5 + 0.5 * math.sin(phase * (3.4 if is_live else 4.8))
+        halo_r = (6.4 + 2.4 * pulse + (1.6 * level if is_live else 0.0)) * self.scale * ss
         halo_a = int(th['dot_halo'][3] * (0.42 + 0.58 * pulse))
         draw.ellipse(
             (dx - halo_r, cy - halo_r, dx + halo_r, cy + halo_r),
@@ -173,7 +185,7 @@ class HudRenderer:
 
         for i in range(5):
             bx = start_x + i * (bar_w + bar_gap)
-            if mode == 'recording':
+            if is_live:
                 idle = 0.12 + 0.10 * math.sin(phase * 3.2 + BAR_PHASES[i])
                 ripple = 0.78 + 0.22 * math.sin(phase * 8.6 + i * 1.15)
                 amp = min(1.0, max(idle, level * BAR_WEIGHTS[i] * ripple + idle * 0.35))

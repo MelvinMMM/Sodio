@@ -71,5 +71,5 @@ def build_general_tab(parent, cfg, save_fn):
                  hint='Désactivé par défaut').pack(fill='x')
     tk.Frame(card.body, bg=T.BORDER, height=1).pack(fill='x', pady=T.S(12))
     K.switch_row(card.body, 'Mini-badge visuel discret', hud_var, on_toggle,
-                 hint='Rouge = écoute  ·  Jaune = transcription').pack(fill='x')
+                 hint='Rouge = dictée  ·  Bleu = appel / son PC  ·  Jaune = transcription').pack(fill='x')
     return frame
